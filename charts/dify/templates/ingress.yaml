@@ -1,0 +1,45 @@
+{{- if .Values.ingress.enabled }}
+# Replaces the nginx container from docker-compose. Path rules are a direct port
+# of docker/nginx/conf.d/default.conf.template.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "dify.fullname" . }}
+  labels: {{- include "dify.labels" . | nindent 4 }}
+  {{- with .Values.ingress.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  {{- if .Values.ingress.tls.enabled }}
+  tls:
+    - hosts: [{{ .Values.ingress.host | quote }}]
+      secretName: {{ .Values.ingress.tls.secretName }}
+  {{- end }}
+  rules:
+    - host: {{ .Values.ingress.host | quote }}
+      http:
+        paths:
+          {{- range $p := list "/console/api" "/api" "/v1" "/openapi" "/files" "/mcp" "/triggers" }}
+          - path: {{ $p }}
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "dify.svc.api" $ }}
+                port: {number: 5001}
+          {{- end }}
+          # Plugin webhook endpoints.
+          - path: /e/
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "dify.svc.pluginDaemon" . }}
+                port: {number: 5002}
+          # Console + web app. Must stay last: it is the catch-all.
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "dify.svc.web" . }}
+                port: {number: 3000}
+{{- end }}

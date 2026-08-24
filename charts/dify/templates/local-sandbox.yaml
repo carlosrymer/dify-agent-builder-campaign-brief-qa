@@ -1,0 +1,64 @@
+{{- if .Values.localSandbox.enabled }}
+# The agent's Linux shell workspace (new in Dify 1.16).
+#
+# Compose keeps this container off the `default` network entirely: it can reach
+# agent_backend (shellctl) and its own Squid proxy, and nothing else. On
+# Kubernetes every pod is routable by default, so that isolation has to be
+# re-created with NetworkPolicies — see networkpolicy.yaml.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "dify.svc.localSandbox" . }}
+  labels: {{- include "dify.labels" . | nindent 4 }}
+spec:
+  ports:
+    - name: shellctl
+      port: 5004
+      targetPort: 5004
+  selector:
+    {{- include "dify.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: local-sandbox
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "dify.fullname" . }}-local-sandbox
+  labels: {{- include "dify.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.localSandbox.replicas }}
+  selector:
+    matchLabels:
+      {{- include "dify.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: local-sandbox
+  template:
+    metadata:
+      labels:
+        {{- include "dify.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: local-sandbox
+    spec:
+      containers:
+        - name: local-sandbox
+          image: {{ .Values.image.registry }}/{{ .Values.image.tags.localSandbox }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - name: SHELLCTL_AUTH_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "dify.secretName" . }}
+                  key: DIFY_AGENT_SHELLCTL_AUTH_TOKEN
+            - name: HTTP_PROXY
+              value: {{ printf "http://%s:3128" (include "dify.svc.agentSsrfProxy" .) | quote }}
+            - name: HTTPS_PROXY
+              value: {{ printf "http://%s:3128" (include "dify.svc.agentSsrfProxy" .) | quote }}
+            - name: NO_PROXY
+              value: "localhost,127.0.0.1"
+          ports:
+            - name: shellctl
+              containerPort: 5004
+          readinessProbe:
+            httpGet: {path: /healthz, port: 5004}
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            failureThreshold: 30
+          resources: {{- toYaml .Values.localSandbox.resources | nindent 12 }}
+{{- end }}

@@ -1,0 +1,99 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "dify.fullname" . }}-env
+  labels: {{- include "dify.labels" . | nindent 4 }}
+data:
+  # ---- runtime -------------------------------------------------------------
+  DEPLOY_ENV: "PRODUCTION"
+  DEBUG: "false"
+  FLASK_DEBUG: "false"
+  LOG_LEVEL: "INFO"
+  LOG_OUTPUT_FORMAT: "text"
+  MIGRATION_ENABLED: "true"
+  DIFY_BIND_ADDRESS: "0.0.0.0"
+  DIFY_PORT: "5001"
+  SERVER_WORKER_AMOUNT: "1"
+  SERVER_WORKER_CLASS: "gevent"
+  SERVER_WORKER_CONNECTIONS: "10"
+  GUNICORN_TIMEOUT: "360"
+  CELERY_WORKER_AMOUNT: {{ .Values.worker.celeryWorkerAmount | quote }}
+  CELERY_BACKEND: "redis"
+  LANG: "C.UTF-8"
+  LC_ALL: "C.UTF-8"
+  PYTHONIOENCODING: "utf-8"
+
+  # ---- public origin -------------------------------------------------------
+  CONSOLE_API_URL: {{ .Values.publicUrl | quote }}
+  CONSOLE_WEB_URL: {{ .Values.publicUrl | quote }}
+  SERVICE_API_URL: {{ .Values.publicUrl | quote }}
+  APP_API_URL: {{ .Values.publicUrl | quote }}
+  APP_WEB_URL: {{ .Values.publicUrl | quote }}
+  FILES_URL: {{ .Values.publicUrl | quote }}
+  TRIGGER_URL: {{ .Values.publicUrl | quote }}
+  ENDPOINT_URL_TEMPLATE: {{ printf "%s/e/{hook_id}" .Values.publicUrl | quote }}
+  INTERNAL_FILES_URL: {{ printf "http://%s:5001" (include "dify.svc.api" .) | quote }}
+  WEB_API_CORS_ALLOW_ORIGINS: "*"
+  CONSOLE_CORS_ALLOW_ORIGINS: "*"
+
+  # ---- postgres (in-cluster pgvector, or RDS) ------------------------------
+  DB_TYPE: "postgresql"
+  DB_HOST: {{ include "dify.postgres.host" . | quote }}
+  DB_PORT: {{ include "dify.postgres.port" . | quote }}
+  DB_USERNAME: {{ include "dify.postgres.user" . | quote }}
+  DB_DATABASE: {{ include "dify.postgres.database" . | quote }}
+  DB_SSL_MODE: {{ include "dify.postgres.sslMode" . | quote }}
+  SQLALCHEMY_POOL_SIZE: "30"
+  SQLALCHEMY_MAX_OVERFLOW: "10"
+  SQLALCHEMY_POOL_RECYCLE: "3600"
+
+  # ---- redis (in-cluster, or ElastiCache) ----------------------------------
+  REDIS_HOST: {{ include "dify.redis.host" . | quote }}
+  REDIS_PORT: {{ include "dify.redis.port" . | quote }}
+  REDIS_DB: "0"
+  REDIS_USE_SSL: {{ include "dify.redis.useSsl" . | quote }}
+
+  # ---- vector store: same Postgres, pgvector extension ---------------------
+  VECTOR_STORE: "pgvector"
+  VECTOR_INDEX_NAME_PREFIX: "Vector_index"
+  PGVECTOR_HOST: {{ include "dify.postgres.host" . | quote }}
+  PGVECTOR_PORT: {{ include "dify.postgres.port" . | quote }}
+  PGVECTOR_USER: {{ include "dify.postgres.user" . | quote }}
+  PGVECTOR_DATABASE: {{ include "dify.postgres.vectorDatabase" . | quote }}
+  PGVECTOR_MIN_CONNECTION: "1"
+  PGVECTOR_MAX_CONNECTION: "5"
+
+  # ---- object storage ------------------------------------------------------
+{{- if eq .Values.storage.type "s3" }}
+  STORAGE_TYPE: "s3"
+  S3_BUCKET_NAME: {{ .Values.storage.s3.bucket | quote }}
+  S3_REGION: {{ .Values.storage.s3.region | quote }}
+  S3_ENDPOINT: {{ .Values.storage.s3.endpoint | quote }}
+  # No static keys: the pod assumes an IAM role via IRSA.
+  S3_USE_AWS_MANAGED_IAM: "true"
+{{- else }}
+  STORAGE_TYPE: "opendal"
+  OPENDAL_SCHEME: "fs"
+  OPENDAL_FS_ROOT: "storage"
+{{- end }}
+
+  # ---- code execution sandbox + SSRF egress --------------------------------
+  CODE_EXECUTION_ENDPOINT: {{ printf "http://%s:8194" (include "dify.svc.sandbox" .) | quote }}
+  CODE_EXECUTION_SSL_VERIFY: "False"
+  SSRF_PROXY_HTTP_URL: {{ printf "http://%s:3128" (include "dify.svc.ssrfProxy" .) | quote }}
+  SSRF_PROXY_HTTPS_URL: {{ printf "http://%s:3128" (include "dify.svc.ssrfProxy" .) | quote }}
+
+  # ---- plugin daemon -------------------------------------------------------
+  PLUGIN_DAEMON_URL: {{ printf "http://%s:5002" (include "dify.svc.pluginDaemon" .) | quote }}
+  PLUGIN_DIFY_INNER_API_URL: {{ printf "http://%s:5001" (include "dify.svc.api" .) | quote }}
+  PLUGIN_MAX_PACKAGE_SIZE: "52428800"
+  PLUGIN_DAEMON_TIMEOUT: "600.0"
+  MARKETPLACE_ENABLED: {{ .Values.features.marketplace | quote }}
+  MARKETPLACE_API_URL: "https://marketplace.dify.ai"
+
+  # ---- Dify 1.16 Agent -----------------------------------------------------
+  AGENT_BACKEND_BASE_URL: {{ printf "http://%s:5050" (include "dify.svc.agentBackend" .) | quote }}
+  AGENT_BACKEND_STREAM_READ_TIMEOUT_SECONDS: "30"
+  AGENT_BACKEND_STREAM_MAX_RECONNECTS: "3"
+  AGENT_BACKEND_RUN_TIMEOUT_SECONDS: "1200"
+  ENABLE_COLLABORATION_MODE: {{ .Values.features.collaboration | quote }}

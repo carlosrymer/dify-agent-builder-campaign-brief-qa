@@ -1,0 +1,58 @@
+# Local values. Copy to deploy/values-local.yaml and run scripts/gen-secrets.sh to
+# fill every "REPLACE" with a fresh random secret. The real file is gitignored.
+publicUrl: "http://dify.local"
+
+ingress:
+  enabled: true
+  className: nginx
+  host: dify.local
+
+secrets:
+  secretKey: "REPLACE"
+  dbPassword: "REPLACE"
+  redisPassword: "REPLACE"
+  sandboxApiKey: "REPLACE"
+  pluginDaemonKey: "REPLACE"
+  pluginInnerApiKey: "REPLACE"
+  agentApiToken: "REPLACE"
+  agentServerSecretKey: "REPLACE"
+  agentShellctlAuthToken: "REPLACE"
+
+postgresql:
+  enabled: true
+  persistence:
+    size: 8Gi
+
+redis:
+  enabled: true
+
+storage:
+  type: fs
+  persistence:
+    size: 10Gi
+
+# Trimmed for a 4-CPU / 15GB box.
+api:
+  resources:
+    requests: {cpu: 100m, memory: 512Mi}
+    limits: {memory: 2Gi}
+worker:
+  celeryWorkerAmount: 1
+  resources:
+    requests: {cpu: 100m, memory: 512Mi}
+    limits: {memory: 2Gi}
+web:
+  resources:
+    requests: {cpu: 50m, memory: 256Mi}
+    limits: {memory: 1Gi}
+pluginDaemon:
+  persistence:
+    size: 5Gi
+
+# Only needed when the cluster cannot reach the internet directly, or terminates
+# TLS with a private CA. Leave empty otherwise. When either is set, the chart
+# adds its own Service names to NO_PROXY automatically.
+egress:
+  httpProxy: ""
+  httpsProxy: ""
+  caBundleConfigMap: ""

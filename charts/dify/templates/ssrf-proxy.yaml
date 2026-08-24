@@ -1,0 +1,229 @@
+{{- if .Values.ssrfProxy.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "dify.fullname" . }}-squid
+  labels: {{- include "dify.labels" . | nindent 4 }}
+data:
+  # Ported from Dify's ssrf_proxy/squid*.conf.template. Two changes were needed
+  # for Kubernetes:
+  #   1. includes point at /etc/squid-dify (mounting a ConfigMap over /etc/squid
+  #      would shadow the image's own files),
+  #   2. logs stay in /var/log/squid (Squid runs as the unprivileged `proxy`
+  #      user and cannot open /dev/stdout) and a sidecar tails them.
+  dify_common.conf: |
+    acl client_localnet src 0.0.0.1-0.255.255.255
+    acl client_localnet src 10.0.0.0/8
+    acl client_localnet src 100.64.0.0/10
+    acl client_localnet src 169.254.0.0/16
+    acl client_localnet src 172.16.0.0/12
+    acl client_localnet src 192.168.0.0/16
+    acl client_localnet src fc00::/7
+    acl client_localnet src fe80::/10
+
+    acl to_private_networks dst 0.0.0.0/8
+    acl to_private_networks dst 10.0.0.0/8
+    acl to_private_networks dst 100.64.0.0/10
+    acl to_private_networks dst 127.0.0.0/8
+    acl to_private_networks dst 169.254.0.0/16
+    acl to_private_networks dst 172.16.0.0/12
+    acl to_private_networks dst 192.168.0.0/16
+    acl to_private_networks dst 224.0.0.0/4
+    acl to_private_networks dst 240.0.0.0/4
+    acl to_private_networks dst ::/128
+    acl to_private_networks dst ::1/128
+    acl to_private_networks dst ::ffff:0:0/96
+    acl to_private_networks dst fc00::/7
+    acl to_private_networks dst fe80::/10
+
+    acl SSL_ports port 443
+    acl Safe_ports port 80
+    acl Safe_ports port 21
+    acl Safe_ports port 443
+    acl Safe_ports port 1025-65535
+    acl CONNECT method CONNECT
+
+    coredump_dir /var/spool/squid
+    client_request_buffer_max_size 100 MB
+    max_filedescriptors 65536
+    connect_timeout 30 seconds
+    request_timeout 2 minutes
+    read_timeout 2 minutes
+    server_persistent_connections on
+    client_persistent_connections on
+    memory_cache_mode disk
+    cache_mem 64 MB
+    dns_timeout 30 seconds
+    logformat dify_log %ts.%03tu %6tr %>a %Ss/%03>Hs %<st %rm %ru %[un %Sh/%<a %mt
+    # Squid drops to the unprivileged `proxy` user, which cannot open
+    # /dev/stdout in a container. Logs go to its own writable directory and a
+    # sidecar tails them into the pod log.
+    access_log daemon:/var/log/squid/access.log dify_log
+    cache_log /var/log/squid/cache.log
+
+  squid.conf: |
+    include /etc/squid-dify/dify_common.conf
+
+    acl allowed_domains dstdomain .marketplace.dify.ai
+
+    http_port 3128
+
+    http_access deny !Safe_ports
+    http_access deny CONNECT !SSL_ports
+    http_access allow localhost manager
+    http_access deny manager
+    http_access deny to_private_networks
+    http_access allow allowed_domains
+    http_access allow client_localnet
+    http_access allow localhost
+    http_access deny all
+
+  squid-agent.conf: |
+    include /etc/squid-dify/dify_common.conf
+
+    # In compose these ACLs matched the container names `agent_backend` and
+    # `api`. On Kubernetes they have to match the Service DNS names instead.
+    acl dst_agent_backend dstdomain {{ include "dify.svc.agentBackend" . }} {{ include "dify.svc.agentBackend" . }}.{{ .Release.Namespace }}.svc.cluster.local
+    acl dst_dify_api dstdomain {{ include "dify.svc.api" . }} {{ include "dify.svc.api" . }}.{{ .Release.Namespace }}.svc.cluster.local
+    acl path_files urlpath_regex -i ^/files/
+    acl path_agent_stub urlpath_regex -i ^/agent-stub/
+
+    http_port 3128
+
+    http_access deny !Safe_ports
+    http_access deny CONNECT !SSL_ports
+    http_access allow dst_agent_backend path_agent_stub
+    http_access allow dst_dify_api path_files
+    http_access deny to_private_networks
+    http_access allow all
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "dify.svc.ssrfProxy" . }}
+  labels: {{- include "dify.labels" . | nindent 4 }}
+spec:
+  ports:
+    - name: proxy
+      port: 3128
+      targetPort: 3128
+  selector:
+    {{- include "dify.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: ssrf-proxy
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "dify.fullname" . }}-ssrf-proxy
+  labels: {{- include "dify.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "dify.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: ssrf-proxy
+  template:
+    metadata:
+      labels:
+        {{- include "dify.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: ssrf-proxy
+    spec:
+      # Squid's log daemon runs as the `proxy` user (uid/gid 13 in ubuntu/squid),
+      # so the emptyDir it writes into has to be group-owned by 13.
+      securityContext:
+        fsGroup: 13
+      containers:
+        - name: squid
+          image: {{ .Values.image.registry }}/{{ .Values.image.tags.ssrfProxy }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["squid", "-NYC", "-f", "/etc/squid-dify/squid.conf"]
+          ports:
+            - name: proxy
+              containerPort: 3128
+          volumeMounts:
+            - name: squid-config
+              mountPath: /etc/squid-dify
+            - name: squid-logs
+              mountPath: /var/log/squid
+          resources: {{- toYaml .Values.ssrfProxy.resources | nindent 12 }}
+        - name: logs
+          image: busybox:1.36
+          command: ["sh", "-c", "touch /var/log/squid/access.log /var/log/squid/cache.log && tail -F /var/log/squid/access.log /var/log/squid/cache.log"]
+          volumeMounts:
+            - name: squid-logs
+              mountPath: /var/log/squid
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {memory: 64Mi}
+      volumes:
+        - name: squid-config
+          configMap:
+            name: {{ include "dify.fullname" . }}-squid
+        - name: squid-logs
+          emptyDir: {}
+---
+{{- if .Values.localSandbox.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "dify.svc.agentSsrfProxy" . }}
+  labels: {{- include "dify.labels" . | nindent 4 }}
+spec:
+  ports:
+    - name: proxy
+      port: 3128
+      targetPort: 3128
+  selector:
+    {{- include "dify.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: agent-ssrf-proxy
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "dify.fullname" . }}-agent-ssrf-proxy
+  labels: {{- include "dify.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "dify.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: agent-ssrf-proxy
+  template:
+    metadata:
+      labels:
+        {{- include "dify.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: agent-ssrf-proxy
+    spec:
+      securityContext:
+        fsGroup: 13
+      containers:
+        - name: squid
+          image: {{ .Values.image.registry }}/{{ .Values.image.tags.ssrfProxy }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["squid", "-NYC", "-f", "/etc/squid-dify/squid-agent.conf"]
+          ports:
+            - name: proxy
+              containerPort: 3128
+          volumeMounts:
+            - name: squid-config
+              mountPath: /etc/squid-dify
+            - name: squid-logs
+              mountPath: /var/log/squid
+          resources: {{- toYaml .Values.ssrfProxy.resources | nindent 12 }}
+        - name: logs
+          image: busybox:1.36
+          command: ["sh", "-c", "touch /var/log/squid/access.log /var/log/squid/cache.log && tail -F /var/log/squid/access.log /var/log/squid/cache.log"]
+          volumeMounts:
+            - name: squid-logs
+              mountPath: /var/log/squid
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {memory: 64Mi}
+      volumes:
+        - name: squid-config
+          configMap:
+            name: {{ include "dify.fullname" . }}-squid
+        - name: squid-logs
+          emptyDir: {}
+{{- end }}
+{{- end }}

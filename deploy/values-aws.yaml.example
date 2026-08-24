@@ -1,0 +1,77 @@
+# Chart values for the EKS shape. Fill the placeholders from `terraform output`.
+#
+# NOT APPLIED. I did not stand this up on AWS — the deployer IAM user I use for
+# these builds is scoped to S3, Lambda and API Gateway, and a standing EKS + RDS
+# + NAT + ALB stack is a real monthly bill for a demo. What is verified is the
+# chart itself, which ran for real on Kubernetes 1.31 against a real Postgres;
+# see the repo README for exactly what that does and does not prove.
+
+publicUrl: "https://dify.example.com"
+
+ingress:
+  enabled: true
+  className: alb
+  host: dify.example.com
+  annotations:
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTPS":443}]'
+    alb.ingress.kubernetes.io/certificate-arn: "arn:aws:acm:REGION:ACCOUNT:certificate/CERT_ID"
+    # The console holds every model API key in the workspace and its first-run
+    # page creates the admin account. Do not leave this open to the internet.
+    alb.ingress.kubernetes.io/inbound-cidrs: "203.0.113.0/24"
+  tls:
+    enabled: true
+    secretName: ""
+
+# Populated by External Secrets / SSM rather than committed here.
+secrets:
+  existingSecret: "dify-secrets"
+
+postgresql:
+  enabled: false
+externalPostgres:
+  host: "REPLACE.rds.amazonaws.com"     # terraform output postgres_host
+  port: 5432
+  username: "difyadmin"
+  database: "dify"
+  pluginDatabase: "dify_plugin"
+  vectorDatabase: "dify_vector"
+  sslMode: "require"
+
+redis:
+  enabled: false
+externalRedis:
+  host: "REPLACE.cache.amazonaws.com"   # terraform output redis_host
+  port: 6379
+  useSsl: true
+
+storage:
+  type: s3
+  s3:
+    bucket: "frontier-dify-storage-ACCOUNT"   # terraform output storage_bucket
+    region: "us-east-1"
+
+serviceAccount:
+  create: true
+  annotations:
+    # terraform output irsa_role_arn
+    eks.amazonaws.com/role-arn: "arn:aws:iam::ACCOUNT:role/frontier-dify-app"
+
+api:
+  replicas: 2
+worker:
+  replicas: 2
+  celeryWorkerAmount: 4
+web:
+  replicas: 2
+
+networkPolicies:
+  enabled: true
+
+# Empty unless the VPC forces egress through a proxy or a private CA. The chart
+# adds its own Service names to NO_PROXY automatically when either is set.
+egress:
+  httpProxy: ""
+  httpsProxy: ""
+  caBundleConfigMap: ""

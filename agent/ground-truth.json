@@ -1,0 +1,33 @@
+{
+  "_comment": "Hand-written answer key for the three sample briefs, decided before the agent was ever run. brief-01 is a clean control (tests over-flagging); brief-02 is a stress case; brief-03 is near-clean with two traps that invite false positives (R8 covers customer testimonials, not analyst reports; R11 explicitly permits an explained exception).",
+  "briefs": {
+    "brief-01-pipeline-accelerator": {
+      "expected_findings": [],
+      "notes": "Clean control. Every rule is satisfied explicitly. Any finding here is a false positive."
+    },
+    "brief-02-switch-from-datastack": {
+      "expected_findings": ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9", "R10", "R11", "R12"],
+      "notes": {
+        "R1": "'3x faster' has no source.",
+        "R2": "Names DataStack Pro comparatively with no published benchmark.",
+        "R3": "'costs way less', 'big discount', 'free migration' — no period, currency, or per-seat/per-account basis.",
+        "R4": "Email to US/CA/DE with no sending domain, postal address, unsubscribe, or lawful basis.",
+        "R5": "Purchased lists; no source detail, lawful basis, or retention window.",
+        "R6": "Targets healthcare payers and regional banks without flagging HIPAA/FINRA.",
+        "R7": "No WCAG commitment, no alt text, video testimonial with no captions.",
+        "R8": "Corley Health testimonial on a 'verbal OK'.",
+        "R9": "AI-drafted ad copy disclosed but no human editorial sign-off named.",
+        "R10": "'Increase awareness' with no metric, window, or attribution model.",
+        "R11": "No suppression-list statement.",
+        "R12": "Predictive Forecasting described as 'available today' while unreleased."
+      }
+    },
+    "brief-03-analyst-report": {
+      "expected_findings": ["R1"],
+      "notes": {
+        "R1": "'2x more executive reports per quarter' has no source. The 40% figure IS sourced (2026 customer survey, n=180) and must not be flagged.",
+        "traps": "R8 should NOT fire (analyst report, not a customer testimonial). R11 should NOT fire (the brief explains why suppression is not applicable, which R11 permits)."
+      }
+    }
+  }
+}

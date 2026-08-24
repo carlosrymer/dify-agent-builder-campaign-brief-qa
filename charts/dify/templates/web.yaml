@@ -1,0 +1,63 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "dify.svc.web" . }}
+  labels: {{- include "dify.labels" . | nindent 4 }}
+spec:
+  ports:
+    - name: http
+      port: 3000
+      targetPort: 3000
+  selector:
+    {{- include "dify.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: web
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "dify.fullname" . }}-web
+  labels: {{- include "dify.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.web.replicas }}
+  selector:
+    matchLabels:
+      {{- include "dify.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: web
+  template:
+    metadata:
+      labels:
+        {{- include "dify.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: web
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap-web.yaml") . | sha256sum }}
+    spec:
+      containers:
+        - name: web
+          image: {{ .Values.image.registry }}/{{ .Values.image.tags.web }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          envFrom:
+            - configMapRef:
+                name: {{ include "dify.fullname" . }}-web-env
+          env:
+            # The console's marketplace pages are server-rendered, so the web
+            # container needs its own egress path, not just the api's.
+            - name: NODE_USE_ENV_PROXY
+              value: "1"
+            {{- include "dify.egressEnv" . | nindent 12 }}
+          {{- if .Values.egress.caBundleConfigMap }}
+          volumeMounts:
+            {{- include "dify.egressVolumeMount" . | nindent 12 }}
+          {{- end }}
+          ports:
+            - name: http
+              containerPort: 3000
+          readinessProbe:
+            httpGet: {path: /apps, port: 3000}
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            failureThreshold: 30
+          resources: {{- toYaml .Values.web.resources | nindent 12 }}
+      {{- if .Values.egress.caBundleConfigMap }}
+      volumes:
+        {{- include "dify.egressVolume" . | nindent 8 }}
+      {{- end }}

@@ -1,0 +1,65 @@
+{
+  "_comment": "Measured on a single-node k3s cluster (Kubernetes 1.31.5) running the chart in this repo. Model: OpenAI gpt-5.6 via the langgenius/openai 1.0.4 plugin. Numbers are read off the agent's own run footer in the Dify web app. 'before' = the deployment with three env/DNS faults still present, which silently prevented the agent from reading its own attached file and skill; 'after' = the same agent, same prompt, same model, once the chart was fixed. Nothing about the agent's configuration changed between the two.",
+  "model": "gpt-5.6",
+  "dify_version": "1.16.1",
+  "runs": {
+    "before_fix": {
+      "agent_could_read_attached_file": false,
+      "brief-01-pipeline-accelerator": {
+        "verdict": "BLOCKED", "expected_verdict": "CLEARED",
+        "findings": ["R3"], "expected_findings": [],
+        "rules_claimed_checked": 11, "seconds": 143.60, "tokens": 308459,
+        "note": "False positive on the clean control, and the rule ID is wrong: the reasoning is a claim-substantiation argument (R1) filed under R3 (pricing)."
+      },
+      "brief-02-switch-from-datastack": {
+        "verdict": "BLOCKED", "expected_verdict": "BLOCKED",
+        "findings": ["R2","R3","R4","R5","R6","R7","R8","R9","R10"],
+        "expected_findings": ["R1","R2","R3","R4","R5","R6","R7","R8","R9","R10","R11","R12"],
+        "rules_claimed_checked": 10, "seconds": 109.61, "tokens": 279603,
+        "note": "Substantively catches most real problems but numbers them against an invented rulebook; stops the walk at R10."
+      },
+      "brief-03-analyst-report": {
+        "verdict": "BLOCKED", "expected_verdict": "BLOCKED",
+        "findings": ["R5"], "expected_findings": ["R1"],
+        "rules_claimed_checked": 12, "seconds": 57.70, "tokens": 67769,
+        "note": "Right substantive issue, wrong rule ID."
+      },
+      "totals": { "seconds": 310.91, "tokens": 655831 }
+    },
+    "after_fix": {
+      "agent_could_read_attached_file": true,
+      "brief-01-pipeline-accelerator": {
+        "verdict": "CLEARED", "expected_verdict": "CLEARED",
+        "findings": [], "expected_findings": [],
+        "rules_claimed_checked": 12, "seconds": 11.31, "tokens": 7314,
+        "true_positives": 0, "false_positives": 0, "false_negatives": 0
+      },
+      "brief-02-switch-from-datastack": {
+        "verdict": "BLOCKED", "expected_verdict": "BLOCKED",
+        "findings": ["R1","R2","R3","R4","R5","R6","R7","R8","R9","R10","R11"],
+        "expected_findings": ["R1","R2","R3","R4","R5","R6","R7","R8","R9","R10","R11","R12"],
+        "rules_claimed_checked": 12, "seconds": 20.03, "tokens": 9692,
+        "true_positives": 11, "false_positives": 0, "false_negatives": 1,
+        "missed": ["R12 — 'Predictive Forecasting module ... available today' describes an unreleased feature as shipping."]
+      },
+      "brief-03-analyst-report": {
+        "verdict": "BLOCKED", "expected_verdict": "BLOCKED",
+        "findings": ["R1","R4"], "expected_findings": ["R1"],
+        "rules_claimed_checked": 12, "seconds": 15.33, "tokens": 7283,
+        "true_positives": 1, "false_positives": 1, "false_negatives": 0,
+        "false_positive_detail": "R4 — argued a sponsored newsletter placement is an email channel needing a sending domain and unsubscribe, despite the brief stating 'No email send from Northwind domains in this campaign'. Arguable, but scored as a false positive against the answer key.",
+        "traps_avoided": ["R8 (analyst report is not a customer testimonial)", "R11 (the brief explains why suppression does not apply, which R11 permits)"]
+      },
+      "totals": {
+        "seconds": 46.67, "tokens": 24289,
+        "true_positives": 12, "false_positives": 1, "false_negatives": 1,
+        "precision": 0.923, "recall": 0.923
+      }
+    },
+    "delta": {
+      "tokens": "655,831 -> 24,289 (27x fewer)",
+      "seconds": "310.91 -> 46.67 (6.7x faster)",
+      "note": "The before-fix runs burned tokens retrying a file fetch that was 503-ing at the SSRF proxy and 404-ing at the inner API. The agent never surfaced either failure; it answered confidently from a generic prior instead."
+    }
+  }
+}

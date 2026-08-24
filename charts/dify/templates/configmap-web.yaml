@@ -1,0 +1,23 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "dify.fullname" . }}-web-env
+  labels: {{- include "dify.labels" . | nindent 4 }}
+data:
+  CONSOLE_API_URL: {{ .Values.publicUrl | quote }}
+  APP_API_URL: {{ .Values.publicUrl | quote }}
+  SERVER_CONSOLE_API_URL: {{ printf "http://%s:5001" (include "dify.svc.api" .) | quote }}
+  MARKETPLACE_API_URL: "https://marketplace.dify.ai"
+  MARKETPLACE_URL: "https://marketplace.dify.ai"
+  NEXT_TELEMETRY_DISABLED: "1"
+  # The flag that surfaces the 1.16 Agent builder in the console.
+  NEXT_PUBLIC_ENABLE_AGENT_V2: {{ .Values.features.agentV2 | quote }}
+  TEXT_GENERATION_TIMEOUT_MS: "60000"
+  WORKFLOW_GENERATION_TIMEOUT_MS: "180000"
+  TOP_K_MAX_VALUE: "10"
+  MAX_TOOLS_NUM: "10"
+  MAX_PARALLEL_LIMIT: "10"
+  MAX_ITERATIONS_NUM: "99"
+  MAX_TREE_DEPTH: "50"
+  LOOP_NODE_MAX_COUNT: "100"
+  INDEXING_MAX_SEGMENTATION_TOKENS_LENGTH: "4000"

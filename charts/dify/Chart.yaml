@@ -1,0 +1,11 @@
+apiVersion: v2
+name: dify
+description: Dify 1.16.x on Kubernetes, including the 1.16 Agent services (agent_backend + local_sandbox) that upstream community charts do not yet ship.
+type: application
+version: 0.1.0
+appVersion: "1.16.1"
+home: https://dify.ai
+sources:
+  - https://github.com/langgenius/dify
+maintainers:
+  - name: Carlos Rymer

@@ -1,0 +1,202 @@
+# Dify 1.16.1 on Kubernetes.
+#
+# Two deployment shapes are supported from this one chart:
+#   * self-contained  — postgresql.enabled=true, redis.enabled=true (local / k3d)
+#   * AWS production  — postgresql.enabled=false + externalPostgres.*  (RDS)
+#                       redis.enabled=false      + externalRedis.*     (ElastiCache)
+#                       storage.type=s3                                (S3 + IRSA)
+
+image:
+  registry: docker.io
+  pullPolicy: IfNotPresent
+  # Pinned to the Dify release being deployed. `agentBackend` and `localSandbox`
+  # are new in 1.16 and carry the Dify release tag.
+  tags:
+    api: langgenius/dify-api:1.16.1
+    web: langgenius/dify-web:1.16.1
+    sandbox: langgenius/dify-sandbox:0.2.15
+    pluginDaemon: langgenius/dify-plugin-daemon:0.6.3-local
+    agentBackend: langgenius/dify-agent-backend:1.16.1
+    localSandbox: langgenius/dify-agent-local-sandbox:1.16.1
+    ssrfProxy: ubuntu/squid:latest
+    postgres: pgvector/pgvector:pg16
+    redis: redis:6-alpine
+
+# Public origin the browser uses. Must match the Ingress host, otherwise the
+# console's fetch calls are cross-origin and the login flow breaks.
+publicUrl: "http://dify.localtest.me:8080"
+
+ingress:
+  enabled: true
+  className: nginx
+  host: dify.localtest.me
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "100m"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+  tls:
+    enabled: false
+    secretName: ""
+
+# Secrets. In production these come from an existing Secret (populated by
+# External Secrets / SSM), not from values.
+secrets:
+  # If set, every value below is ignored and this Secret is used verbatim.
+  existingSecret: ""
+  secretKey: "CHANGE-ME-openssl-rand-base64-42"
+  initPassword: ""
+  dbPassword: "difyai123456"
+  redisPassword: "difyai123456"
+  sandboxApiKey: "dify-sandbox"
+  pluginDaemonKey: "CHANGE-ME-plugin-daemon-server-key"
+  pluginInnerApiKey: "CHANGE-ME-dify-inner-api-key"
+  agentApiToken: "CHANGE-ME-agent-run-token"
+  agentServerSecretKey: "CHANGE-ME-agent-jwe-key"
+  agentShellctlAuthToken: "CHANGE-ME-shellctl-token"
+
+# ---------------------------------------------------------------- data stores
+postgresql:
+  enabled: true
+  # pgvector/pgvector:pg16 so one Postgres serves the relational schema, the
+  # plugin schema and the vector index. On AWS this maps to a single RDS
+  # Postgres with the `vector` extension enabled.
+  auth:
+    username: postgres
+    database: dify
+    pluginDatabase: dify_plugin
+    vectorDatabase: dify_vector
+  persistence:
+    size: 8Gi
+    storageClass: ""
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 1Gi}
+
+externalPostgres:
+  host: ""
+  port: 5432
+  username: ""
+  database: dify
+  pluginDatabase: dify_plugin
+  vectorDatabase: dify_vector
+  sslMode: require
+
+redis:
+  enabled: true
+  persistence:
+    size: 2Gi
+    storageClass: ""
+  resources:
+    requests: {cpu: 50m, memory: 64Mi}
+    limits: {memory: 512Mi}
+
+externalRedis:
+  host: ""
+  port: 6379
+  useSsl: true
+
+# ------------------------------------------------------------------- storage
+storage:
+  # `fs` -> shared PVC (local). `s3` -> S3 bucket, credentials via IRSA.
+  type: fs
+  persistence:
+    size: 20Gi
+    storageClass: ""
+    accessMode: ReadWriteOnce
+  s3:
+    bucket: ""
+    region: ""
+    endpoint: ""
+
+# IRSA: annotate the api/worker ServiceAccount with an IAM role ARN so S3 access
+# needs no static keys.
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+# --------------------------------------------------------------- app services
+api:
+  replicas: 1
+  resources:
+    requests: {cpu: 200m, memory: 512Mi}
+    limits: {memory: 2Gi}
+
+worker:
+  replicas: 1
+  celeryWorkerAmount: 2
+  resources:
+    requests: {cpu: 200m, memory: 512Mi}
+    limits: {memory: 2Gi}
+
+workerBeat:
+  enabled: true
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 512Mi}
+
+web:
+  replicas: 1
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 1Gi}
+
+pluginDaemon:
+  replicas: 1
+  persistence:
+    size: 10Gi
+    storageClass: ""
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 2Gi}
+
+sandbox:
+  replicas: 1
+  resources:
+    requests: {cpu: 100m, memory: 128Mi}
+    limits: {memory: 512Mi}
+
+# --- Dify 1.16 Agent services -----------------------------------------------
+# Not present in any published community chart at the time of writing.
+agentBackend:
+  enabled: true
+  replicas: 1
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 1Gi}
+
+localSandbox:
+  enabled: true
+  replicas: 1
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 1Gi}
+
+ssrfProxy:
+  enabled: true
+  resources:
+    requests: {cpu: 50m, memory: 64Mi}
+    limits: {memory: 256Mi}
+
+# Outbound egress. Needed wherever the cluster reaches the internet through a
+# forward proxy and/or terminates TLS with a private CA — a locked-down EKS VPC
+# as much as a laptop behind a corporate proxy. Leave empty for direct egress.
+egress:
+  httpProxy: ""
+  httpsProxy: ""
+  # Cluster-internal traffic must never be sent to the proxy.
+  noProxy: "localhost,127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,.svc,.svc.cluster.local,.cluster.local"
+  # Name of a ConfigMap holding a PEM bundle under the key `ca-bundle.crt`.
+  # Mounted into every pod that makes outbound TLS calls.
+  caBundleConfigMap: ""
+
+# Compose isolates local_sandbox onto internal networks with no route to `api`.
+# NetworkPolicies are how that isolation survives the move to Kubernetes.
+networkPolicies:
+  enabled: true
+
+# Feature flags
+features:
+  agentV2: true
+  collaboration: false
+  marketplace: true

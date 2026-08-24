@@ -1,0 +1,9 @@
+deploy/values-local.yaml
+*.local.yaml
+.env
+
+# terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+.terraform.lock.hcl

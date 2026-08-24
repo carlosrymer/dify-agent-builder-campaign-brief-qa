@@ -1,0 +1,100 @@
+{{- if .Values.agentBackend.enabled }}
+# Dify 1.16 Agent runtime. New in 1.16 and absent from the published community
+# charts, which is why this chart exists.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "dify.svc.agentBackend" . }}
+  labels: {{- include "dify.labels" . | nindent 4 }}
+spec:
+  ports:
+    - name: http
+      port: 5050
+      targetPort: 5050
+  selector:
+    {{- include "dify.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: agent-backend
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "dify.fullname" . }}-agent-backend
+  labels: {{- include "dify.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.agentBackend.replicas }}
+  selector:
+    matchLabels:
+      {{- include "dify.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: agent-backend
+  template:
+    metadata:
+      labels:
+        {{- include "dify.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: agent-backend
+    spec:
+      containers:
+        - name: agent-backend
+          image: {{ .Values.image.registry }}/{{ .Values.image.tags.agentBackend }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - name: DIFY_AGENT_REDIS_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "dify.secretName" . }}
+                  key: DIFY_AGENT_REDIS_URL
+            - name: DIFY_AGENT_REDIS_PREFIX
+              value: "dify-agent"
+            - name: DIFY_AGENT_PLUGIN_DAEMON_URL
+              value: {{ printf "http://%s:5002" (include "dify.svc.pluginDaemon" .) | quote }}
+            - name: DIFY_AGENT_PLUGIN_DAEMON_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "dify.secretName" . }}
+                  key: PLUGIN_DAEMON_KEY
+            - name: DIFY_AGENT_INNER_API_URL
+              value: {{ printf "http://%s:5001" (include "dify.svc.api" .) | quote }}
+            - name: DIFY_AGENT_INNER_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "dify.secretName" . }}
+                  key: PLUGIN_DIFY_INNER_API_KEY
+            # Control channel into the agent's shell workspace.
+            - name: DIFY_AGENT_SHELLCTL_ENTRYPOINT
+              value: {{ printf "http://%s:5004" (include "dify.svc.localSandbox" .) | quote }}
+            - name: DIFY_AGENT_SHELLCTL_AUTH_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "dify.secretName" . }}
+                  key: DIFY_AGENT_SHELLCTL_AUTH_TOKEN
+            # Fully qualified on purpose: the sandbox reaches this URL through
+            # Squid, which will not expand a single-label service name.
+            - name: DIFY_AGENT_STUB_API_BASE_URL
+              value: {{ printf "http://%s.%s.svc.cluster.local:5050/agent-stub" (include "dify.svc.agentBackend" .) .Release.Namespace | quote }}
+            - name: DIFY_AGENT_SERVER_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "dify.secretName" . }}
+                  key: DIFY_AGENT_SERVER_SECRET_KEY
+            - name: DIFY_AGENT_API_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "dify.secretName" . }}
+                  key: DIFY_AGENT_API_TOKEN
+            - name: DIFY_AGENT_SHUTDOWN_GRACE_SECONDS
+              value: "30"
+            - name: DIFY_AGENT_RUN_RETENTION_SECONDS
+              value: "259200"
+            {{- include "dify.egressEnv" . | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: 5050
+          {{- if .Values.egress.caBundleConfigMap }}
+          volumeMounts:
+            {{- include "dify.egressVolumeMount" . | nindent 12 }}
+          {{- end }}
+          resources: {{- toYaml .Values.agentBackend.resources | nindent 12 }}
+      {{- if .Values.egress.caBundleConfigMap }}
+      volumes:
+        {{- include "dify.egressVolume" . | nindent 8 }}
+      {{- end }}
+{{- end }}

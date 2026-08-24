@@ -1,0 +1,97 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "dify.fullname" . }}-sandbox-conf
+  labels: {{- include "dify.labels" . | nindent 4 }}
+data:
+  # dify-sandbox reads ./conf/config.yaml relative to its working directory and
+  # panics without it. Compose supplies this from docker/volumes/sandbox/conf.
+  # The env vars still win at runtime; this file only has to exist and parse.
+  config.yaml: |
+    app:
+      port: 8194
+      debug: False
+      key: dify-sandbox
+    max_workers: 4
+    max_requests: 50
+    worker_timeout: 5
+    enable_network: True
+    allowed_syscalls:
+    proxy:
+      socks5: ''
+      http: {{ printf "http://%s:3128" (include "dify.svc.ssrfProxy" .) | quote }}
+      https: {{ printf "http://%s:3128" (include "dify.svc.ssrfProxy" .) | quote }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "dify.svc.sandbox" . }}
+  labels: {{- include "dify.labels" . | nindent 4 }}
+spec:
+  ports:
+    - name: http
+      port: 8194
+      targetPort: 8194
+  selector:
+    {{- include "dify.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: sandbox
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "dify.fullname" . }}-sandbox
+  labels: {{- include "dify.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.sandbox.replicas }}
+  selector:
+    matchLabels:
+      {{- include "dify.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: sandbox
+  template:
+    metadata:
+      labels:
+        {{- include "dify.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: sandbox
+    spec:
+      containers:
+        - name: sandbox
+          image: {{ .Values.image.registry }}/{{ .Values.image.tags.sandbox }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - name: API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "dify.secretName" . }}
+                  key: SANDBOX_API_KEY
+            - name: GIN_MODE
+              value: "release"
+            - name: WORKER_TIMEOUT
+              value: "15"
+            - name: ENABLE_NETWORK
+              value: "true"
+            - name: SANDBOX_PORT
+              value: "8194"
+            # All sandbox egress is forced through the SSRF proxy.
+            - name: HTTP_PROXY
+              value: {{ printf "http://%s:3128" (include "dify.svc.ssrfProxy" .) | quote }}
+            - name: HTTPS_PROXY
+              value: {{ printf "http://%s:3128" (include "dify.svc.ssrfProxy" .) | quote }}
+          ports:
+            - name: http
+              containerPort: 8194
+          volumeMounts:
+            - name: dependencies
+              mountPath: /dependencies
+            - name: conf
+              mountPath: /conf
+          readinessProbe:
+            httpGet: {path: /health, port: 8194}
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources: {{- toYaml .Values.sandbox.resources | nindent 12 }}
+      volumes:
+        - name: dependencies
+          emptyDir: {}
+        - name: conf
+          configMap:
+            name: {{ include "dify.fullname" . }}-sandbox-conf

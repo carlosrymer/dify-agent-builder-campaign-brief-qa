@@ -1,0 +1,18 @@
+{{- if eq .Values.storage.type "fs" }}
+# Shared app storage. api + worker both read and write user files, so with
+# storage.type=fs they must share one volume. On AWS this is replaced by S3
+# (storage.type=s3) and the PVC disappears entirely.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "dify.fullname" . }}-storage
+  labels: {{- include "dify.labels" . | nindent 4 }}
+spec:
+  accessModes: [{{ .Values.storage.persistence.accessMode | quote }}]
+  {{- with .Values.storage.persistence.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.storage.persistence.size }}
+{{- end }}
