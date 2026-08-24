@@ -160,9 +160,12 @@ reading your rulebook and an agent improvising one.
 
 ## Deployed via
 
-GitHub Pages (the write-up). The Dify stack itself is a Helm chart plus Terraform you run yourself
-— see [ARCHITECTURE.md](ARCHITECTURE.md#what-is-verified-and-what-is-not) for exactly what I
-verified and what I did not.
+GitHub Pages (the write-up), served from the `gh-pages` branch, which mirrors [`docs/`](docs) on
+`main` — update both when the page changes.
+
+The Dify stack itself is a Helm chart plus Terraform you run yourself; see
+[ARCHITECTURE.md](ARCHITECTURE.md#what-is-verified-and-what-is-not) for exactly what I verified and
+what I did not.
 
 ---
 Part of an ongoing series of small, real-world builds trialing frontier AI models, frameworks,
